@@ -4,6 +4,7 @@ Django==6.1.3
 djangorestframework==3.18.3
 psycopg==3.3.9
 psycopg-binary==3.3.9
+pytailwindcss==0.4.2
 python-decouple==3.8
 sqlparse==0.6.1
 tzdata==2026.6

@@ -1,0 +1,213 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tankōbon | Manga Shop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/output.css' %}">
+</head>
+<body class="min-h-screen bg-paper font-sans text-ink">
+
+  <header class="sticky top-0 z-10 border-b border-line bg-paper/90 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3">
+      <a href="/" class="font-serif text-2xl font-bold text-navy">Tankōbon</a>
+      <input id="search" type="search" placeholder="Search titles or stories"
+             class="min-w-0 flex-1 rounded-lg border border-line bg-white/60 px-4 py-2 text-sm placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-navy/40">
+      <div class="shrink-0 rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white">
+        Cart <span id="cart-count">0</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl px-4 py-8">
+    <section class="mb-6">
+      <h1 class="font-serif text-4xl font-bold text-navy">Manga, one volume at a time</h1>
+      <p id="count" class="mt-2 text-muted">Loading the shelf…</p>
+    </section>
+
+    <section class="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div id="chips" class="flex flex-wrap gap-2"></div>
+      <select id="sort"
+              class="rounded-lg border border-line bg-white/60 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy/40">
+        <option value="">Featured</option>
+        <option value="price">Price: low to high</option>
+        <option value="-price">Price: high to low</option>
+        <option value="name">Title: A to Z</option>
+        <option value="-created_at">Newest</option>
+      </select>
+    </section>
+
+    <p id="status" class="mb-4 hidden rounded-lg border border-line bg-white/60 p-6 text-center text-muted"></p>
+    <section id="grid" class="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5"></section>
+  </main>
+
+  <script>
+    const grid = document.getElementById("grid");
+    const statusEl = document.getElementById("status");
+    const chips = document.getElementById("chips");
+    const searchInput = document.getElementById("search");
+    const sortSelect = document.getElementById("sort");
+    const countEl = document.getElementById("count");
+    const cartEl = document.getElementById("cart-count");
+
+    const COVERS = [
+      ["#16284a", "#3b5a9d"], ["#8c1d2f", "#d94f5c"], ["#1f5f4a", "#4fa383"],
+      ["#5b3a8c", "#9b7bd1"], ["#9a4f05", "#e89a3c"], ["#2b2d42", "#6c6f93"],
+    ];
+
+    const state = { category: "", search: "", ordering: "" };
+    let cart = 0;
+    let requestId = 0;
+    let timer;
+
+    // Small helper: builds an element and sets text safely (no innerHTML)
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    // Follows the API's "next" links so every page of results is loaded
+    async function fetchAll(url) {
+      const items = [];
+      while (url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("Request failed");
+        const data = await res.json();
+        items.push(...data.results);
+        if (data.next) {
+          const next = new URL(data.next);
+          url = next.pathname + next.search;
+        } else {
+          url = null;
+        }
+      }
+      return items;
+    }
+
+    function buildCover(product, index) {
+      const [series, volume] = product.name.split(/,\s*Vol\.\s*/);
+      const [from, to] = COVERS[index % COVERS.length];
+
+      const cover = el("div", "flex aspect-2/3 flex-col justify-between border-l-8 border-black/25 p-3 text-white");
+      cover.style.background = `linear-gradient(160deg, ${from}, ${to})`;
+      cover.append(el("p", "font-serif text-xl leading-tight font-bold", series));
+      if (volume) cover.append(el("p", "text-sm font-medium opacity-90", "Vol. " + volume));
+      return cover;
+    }
+
+    function buildCard(product, index) {
+      const card = el("article", "flex flex-col overflow-hidden rounded-xl border border-line bg-white/60");
+
+      if (product.image_url) {
+        const img = el("img", "aspect-2/3 w-full object-cover");
+        img.src = product.image_url;
+        img.alt = product.name;
+        card.append(img);
+      } else {
+        card.append(buildCover(product, index));
+      }
+
+      const body = el("div", "flex flex-1 flex-col gap-2 p-4");
+      body.append(el("h2", "font-semibold leading-snug", product.name));
+      body.append(el("p", "text-sm text-muted", product.description));
+
+      const soldOut = product.stock === 0 || !product.is_available;
+      let stockText = "In stock";
+      let stockClass = "text-green-700";
+      if (soldOut) { stockText = "Sold out"; stockClass = "text-accent"; }
+      else if (product.stock < 30) { stockText = "Only " + product.stock + " left"; stockClass = "text-amber-700"; }
+      body.append(el("p", "text-xs font-medium " + stockClass, stockText));
+
+      const footer = el("div", "mt-auto flex items-center justify-between pt-2");
+      footer.append(el("span", "text-lg font-bold text-navy", "$" + Number(product.price).toFixed(2)));
+
+      const button = el("button", "rounded-lg bg-navy px-3 py-1.5 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40", "Add to cart");
+      button.type = "button";
+      button.disabled = soldOut;
+      button.addEventListener("click", () => {
+        cart += 1;
+        cartEl.textContent = cart;
+      });
+      footer.append(button);
+
+      body.append(footer);
+      card.append(body);
+      return card;
+    }
+
+    function showStatus(message) {
+      statusEl.textContent = message;
+      statusEl.classList.remove("hidden");
+    }
+
+    async function loadProducts() {
+      const current = ++requestId;
+      const params = new URLSearchParams();
+      if (state.category) params.set("category", state.category);
+      if (state.search) params.set("search", state.search);
+      if (state.ordering) params.set("ordering", state.ordering);
+
+      try {
+        const items = await fetchAll("/api/products/?" + params.toString());
+        if (current !== requestId) return; // a newer request replaced this one
+
+        grid.replaceChildren(...items.map(buildCard));
+        countEl.textContent = items.length + (items.length === 1 ? " volume" : " volumes") + " on the shelf";
+
+        if (items.length === 0) {
+          showStatus("No volumes match that search. Try another title or clear the filter.");
+        } else {
+          statusEl.classList.add("hidden");
+        }
+      } catch (error) {
+        if (current !== requestId) return;
+        grid.replaceChildren();
+        countEl.textContent = "";
+        showStatus("The shelf couldn't load. Refresh the page to try again.");
+      }
+    }
+
+    function renderChips(categories) {
+      const options = [{ label: "All", value: "" }, ...categories.map(c => ({ label: c.name, value: c.name }))];
+      chips.replaceChildren(...options.map(option => {
+        const active = state.category === option.value;
+        const chip = el(
+          "button",
+          "rounded-full border px-4 py-1.5 text-sm font-medium transition " +
+            (active ? "border-navy bg-navy text-white" : "border-line bg-white/60 hover:bg-white"),
+          option.label
+        );
+        chip.type = "button";
+        chip.addEventListener("click", () => {
+          state.category = option.value;
+          renderChips(categories);
+          loadProducts();
+        });
+        return chip;
+      }));
+    }
+
+    searchInput.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        state.search = searchInput.value.trim();
+        loadProducts();
+      }, 300);
+    });
+
+    sortSelect.addEventListener("change", () => {
+      state.ordering = sortSelect.value;
+      loadProducts();
+    });
+
+    fetchAll("/api/categories/").then(renderChips).catch(() => {});
+    loadProducts();
+  </script>
+</body>
+</html>

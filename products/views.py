@@ -2,6 +2,11 @@ from rest_framework import viewsets, filters
 from .models import Category, Product
 from .serializers import CategorySerializer, ProductSerializer
 
+from django.shortcuts import render
+
+
+def home(request):
+    return render(request, "products/home.html")
 
 class CategoryViewSet(viewsets.ModelViewSet):
     queryset = Category.objects.all()
